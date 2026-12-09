@@ -10,6 +10,14 @@
     List<SesiPerkuliahan> daftarSesi = (List<SesiPerkuliahan>) request.getAttribute("daftarSesi");
     AbsensiService absensiService = (AbsensiService) request.getAttribute("absensiService");
     String msg = request.getParameter("msg");
+
+    SesiPerkuliahan activeQrSesi = null;
+    for (SesiPerkuliahan s : daftarSesi) {
+        if (s.isAktif() && s.getQrToken() != null) {
+            activeQrSesi = s;
+            break;
+        }
+    }
 %>
 <!DOCTYPE html>
 <html lang="id">
@@ -18,6 +26,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sesi Perkuliahan - Sistem Absensi Cerdas</title>
     <link rel="stylesheet" href="<%= request.getContextPath() %>/css/style.css">
+    <script src="<%= request.getContextPath() %>/js/qrcode.min.js"></script>
 </head>
 <body>
     <%@include file="navbar.jspf" %>
@@ -26,7 +35,7 @@
         <div class="page-header">
             <div>
                 <h1>Sesi Perkuliahan</h1>
-                <p>Kelola sesi presensi Manual &amp; QR Code beserta token aktif</p>
+                <p>Kelola sesi presensi Manual &amp; QR Code beserta QR aktif yang dapat dipindai</p>
             </div>
             <form method="get" action="<%= request.getContextPath() %>/sesi" style="display:flex; gap:8px; align-items:center;">
                 <select name="kelas" onchange="this.form.submit()" style="width:auto;">
@@ -45,6 +54,36 @@
             <div class="alert alert-info">Sesi perkuliahan telah ditutup.</div>
         <% } %>
 
+        <% if (activeQrSesi != null) { %>
+        <div class="card">
+            <h2>QR Code Presensi Aktif &mdash; Pertemuan <%= activeQrSesi.getPertemuanKe() %></h2>
+            <div class="qr-showcase">
+                <div class="qr-box">
+                    <div id="active-qr-canvas"></div>
+                </div>
+                <div style="flex: 1; min-width: 240px;">
+                    <div style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">
+                        <%= AppUtil.esc(activeQrSesi.getTopik()) %>
+                    </div>
+                    <p style="font-size: 13.5px; color: #475569; margin-bottom: 12px;">
+                        Mahasiswa dapat memindai QR Code ini melalui halaman <strong>Absensi</strong> menggunakan kamera atau unggah gambar QR.
+                    </p>
+                    <div style="margin-bottom: 10px;">
+                        <span style="font-size: 12.5px; color: #64748b; display:block; margin-bottom:4px;">Token Terenkode dalam QR:</span>
+                        <span class="token-box" id="active-qr-token"><%= AppUtil.esc(activeQrSesi.getQrToken()) %></span>
+                    </div>
+                    <div style="font-size: 12.5px; color: #64748b; margin-bottom: 14px;">
+                        Berlaku hingga: <strong><%= AppUtil.formatDateTime(activeQrSesi.getQrExpiredAt()) %></strong>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="downloadQR()">Download QR (PNG)</button>
+                        <a href="<%= request.getContextPath() %>/absensi?sesi=<%= activeQrSesi.getIdSesi() %>" class="btn btn-primary btn-sm">Buka Halaman Absensi</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <% } %>
+
         <% if (user.getRole() != Role.MAHASISWA) { %>
         <div class="card">
             <h2>Buka Sesi Perkuliahan Baru</h2>
@@ -58,7 +97,7 @@
                 <div>
                     <label for="metode">Metode Absensi</label>
                     <select id="metode" name="metode">
-                        <option value="QR_CODE">QR Code (Token)</option>
+                        <option value="QR_CODE">QR Code (Scan)</option>
                         <option value="MANUAL">Manual (Dosen)</option>
                     </select>
                 </div>
@@ -131,5 +170,30 @@
             </div>
         </div>
     </div>
+
+    <% if (activeQrSesi != null) { %>
+    <script>
+        const activeToken = "<%= AppUtil.esc(activeQrSesi.getQrToken()) %>";
+        new QRCode(document.getElementById("active-qr-canvas"), {
+            text: activeToken,
+            width: 196,
+            height: 196,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+
+        function downloadQR() {
+            const canvas = document.querySelector("#active-qr-canvas canvas");
+            const img = document.querySelector("#active-qr-canvas img");
+            const url = canvas ? canvas.toDataURL("image/png") : (img ? img.src : null);
+            if (!url) return;
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = activeToken + ".png";
+            a.click();
+        }
+    </script>
+    <% } %>
 </body>
 </html>

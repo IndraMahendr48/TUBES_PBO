@@ -12,6 +12,17 @@
     PenggunaRepository penggunaRepo = (PenggunaRepository) request.getAttribute("penggunaRepo");
     String success = (String) request.getAttribute("success");
     String error = (String) request.getAttribute("error");
+
+    SesiPerkuliahan currentSesiObj = null;
+    for (SesiPerkuliahan s : sesiAktif) {
+        if (s.getIdSesi().equals(selectedSesi)) {
+            currentSesiObj = s;
+            break;
+        }
+    }
+    if (currentSesiObj == null && !sesiAktif.isEmpty()) {
+        currentSesiObj = sesiAktif.get(0);
+    }
 %>
 <!DOCTYPE html>
 <html lang="id">
@@ -20,6 +31,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Absensi - Sistem Absensi Cerdas</title>
     <link rel="stylesheet" href="<%= request.getContextPath() %>/css/style.css">
+    <script src="<%= request.getContextPath() %>/js/qrcode.min.js"></script>
+    <script src="<%= request.getContextPath() %>/js/html5-qrcode.min.js"></script>
 </head>
 <body>
     <%@include file="navbar.jspf" %>
@@ -28,7 +41,7 @@
         <div class="page-header">
             <div>
                 <h1>Pencatatan Absensi</h1>
-                <p>Absensi dengan validasi sesi aktif, token QR, dan pencegahan duplikat (unique sesi + NIM)</p>
+                <p>Presensi menggunakan Scan QR Code / Token dengan validasi sesi aktif &amp; anti-duplikat</p>
             </div>
         </div>
 
@@ -42,11 +55,27 @@
         <div class="grid-2">
             <% if (user.getRole() == Role.MAHASISWA) { %>
             <div class="card">
-                <h2>Presensi Mandiri (QR Token)</h2>
+                <h2>Presensi Mandiri (Scan QR Code)</h2>
                 <% if (sesiAktif.isEmpty()) { %>
                     <p style="font-size:14px; color:#64748b;">Tidak ada sesi aktif saat ini.</p>
                 <% } else { %>
-                <form method="post" action="<%= request.getContextPath() %>/absensi">
+                <div class="qr-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-start-cam" onclick="startCameraScanner()">
+                        Buka Kamera Scan QR
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" id="btn-stop-cam" onclick="stopCameraScanner()" style="display:none;">
+                        Tutup Kamera
+                    </button>
+                    <label class="btn btn-secondary btn-sm" style="margin:0; cursor:pointer;">
+                        Scan dari Gambar QR
+                        <input type="file" id="qr-file-input" accept="image/*" style="display:none;" onchange="scanFromFile(event)">
+                    </label>
+                </div>
+
+                <div id="qr-reader" style="display:none;"></div>
+                <div id="scan-status" style="font-size:13px; color:#2563eb; margin-bottom:10px; display:none;"></div>
+
+                <form id="qr-form" method="post" action="<%= request.getContextPath() %>/absensi">
                     <input type="hidden" name="mode" value="qr">
                     <div class="form-group">
                         <label for="idSesi">Pilih Sesi Aktif</label>
@@ -59,17 +88,26 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="token">Masukkan Token QR dari Dosen</label>
-                        <input type="text" id="token" name="token" placeholder="Contoh: QR-SES-04-XXXXXX" required>
+                        <label for="token">Token QR (Otomatis terisi saat scan, atau ketik manual)</label>
+                        <input type="text" id="token" name="token" placeholder="Scan QR atau masukkan token..." required>
                     </div>
                     <button type="submit" class="btn btn-primary">Kirim Presensi QR</button>
                 </form>
-                <div style="margin-top:14px; font-size:12.5px; color:#64748b;">
-                    Token aktif untuk demo:
-                    <% for (SesiPerkuliahan s : sesiAktif) { if (s.getQrToken() != null) { %>
-                        <span class="token-box" style="margin-left:6px;"><%= AppUtil.esc(s.getQrToken()) %></span>
-                    <% }} %>
+
+                <% if (currentSesiObj != null && currentSesiObj.getQrToken() != null) { %>
+                <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid #e2e8f0; display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                    <div class="qr-box" style="padding:8px;">
+                        <div id="demo-qr-mini"></div>
+                    </div>
+                    <div style="font-size: 12.5px; color: #475569;">
+                        <div style="font-weight:700; margin-bottom:4px;">QR Code Sesi Aktif (untuk demo):</div>
+                        <span class="token-box" style="font-size:11.5px; padding:4px 8px;"><%= AppUtil.esc(currentSesiObj.getQrToken()) %></span>
+                        <div style="margin-top:6px;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="downloadMiniQR()">Download PNG untuk Uji Scan</button>
+                        </div>
+                    </div>
                 </div>
+                <% } %>
                 <% } %>
             </div>
             <% } else { %>
@@ -161,5 +199,91 @@
             </div>
         </div>
     </div>
+
+    <% if (user.getRole() == Role.MAHASISWA) { %>
+    <script>
+        let qrScanner = null;
+
+        function setScanStatus(msg, isErr) {
+            const el = document.getElementById("scan-status");
+            el.style.display = "block";
+            el.style.color = isErr ? "#dc2626" : "#16a34a";
+            el.textContent = msg;
+        }
+
+        function onQrDecoded(decodedText) {
+            document.getElementById("token").value = decodedText.trim();
+            setScanStatus("QR terbaca: " + decodedText.trim() + " — mengirim presensi...", false);
+            stopCameraScanner();
+            setTimeout(() => document.getElementById("qr-form").submit(), 350);
+        }
+
+        function startCameraScanner() {
+            const readerEl = document.getElementById("qr-reader");
+            readerEl.style.display = "block";
+            document.getElementById("btn-start-cam").style.display = "none";
+            document.getElementById("btn-stop-cam").style.display = "inline-block";
+
+            qrScanner = new Html5Qrcode("qr-reader");
+            qrScanner.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 220, height: 220 } },
+                onQrDecoded,
+                () => {}
+            ).catch(err => {
+                setScanStatus("Kamera tidak dapat diakses (" + err + "). Gunakan tombol 'Scan dari Gambar QR' atau input token.", true);
+                stopCameraScanner();
+            });
+        }
+
+        function stopCameraScanner() {
+            if (qrScanner) {
+                qrScanner.stop().then(() => qrScanner.clear()).catch(() => {});
+                qrScanner = null;
+            }
+            const readerEl = document.getElementById("qr-reader");
+            if (readerEl) readerEl.style.display = "none";
+            const bStart = document.getElementById("btn-start-cam");
+            const bStop = document.getElementById("btn-stop-cam");
+            if (bStart) bStart.style.display = "inline-block";
+            if (bStop) bStop.style.display = "none";
+        }
+
+        function scanFromFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const fileScanner = new Html5Qrcode("qr-reader");
+            fileScanner.scanFile(file, false)
+                .then(decodedText => {
+                    fileScanner.clear();
+                    onQrDecoded(decodedText);
+                })
+                .catch(err => {
+                    setScanStatus("Gagal membaca QR dari gambar: " + err, true);
+                });
+        }
+
+        <% if (currentSesiObj != null && currentSesiObj.getQrToken() != null) { %>
+        const demoToken = "<%= AppUtil.esc(currentSesiObj.getQrToken()) %>";
+        new QRCode(document.getElementById("demo-qr-mini"), {
+            text: demoToken,
+            width: 112,
+            height: 112,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff"
+        });
+        function downloadMiniQR() {
+            const canvas = document.querySelector("#demo-qr-mini canvas");
+            const img = document.querySelector("#demo-qr-mini img");
+            const url = canvas ? canvas.toDataURL("image/png") : (img ? img.src : null);
+            if (!url) return;
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = demoToken + ".png";
+            a.click();
+        }
+        <% } %>
+    </script>
+    <% } %>
 </body>
 </html>
