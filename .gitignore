@@ -1,0 +1,14 @@
+# NetBeans build & private files
+build/
+dist/
+nbproject/private/
+
+# Java compiled files
+*.class
+*.war
+*.ear
+*.jar
+
+# OS & temporary files
+.DS_Store
+image.png

@@ -1,0 +1,24 @@
+<%@page import="id.ac.telkom.absensicerdas.model.Pengguna"%>
+<%@page import="id.ac.telkom.absensicerdas.util.AppUtil"%>
+<%
+    Pengguna navUser = (Pengguna) session.getAttribute("user");
+    String ctx = request.getContextPath();
+    String uri = request.getRequestURI();
+%>
+<nav class="navbar">
+    <a href="<%= ctx %>/dashboard" class="nav-brand">
+        <span class="dot"></span>
+        Sistem Absensi Cerdas
+    </a>
+    <div class="nav-links">
+        <a href="<%= ctx %>/dashboard" class="<%= uri.contains("dashboard") ? "active" : "" %>">Dashboard</a>
+        <a href="<%= ctx %>/sesi" class="<%= uri.contains("sesi") ? "active" : "" %>">Sesi Perkuliahan</a>
+        <a href="<%= ctx %>/absensi" class="<%= uri.contains("absensi") ? "active" : "" %>">Absensi</a>
+        <a href="<%= ctx %>/laporan" class="<%= uri.contains("laporan") ? "active" : "" %>">Rekap &amp; Analisis</a>
+    </div>
+    <div class="nav-user">
+        <span><%= navUser != null ? AppUtil.esc(navUser.getNama()) : "" %></span>
+        <span class="role-pill"><%= navUser != null ? navUser.getRole() : "" %></span>
+        <a href="<%= ctx %>/logout" class="btn-logout">Logout</a>
+    </div>
+</nav>
